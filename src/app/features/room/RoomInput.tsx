@@ -55,6 +55,7 @@ import {
   getMentions,
 } from '../../components/editor';
 import { EmojiBoard, EmojiBoardTab } from '../../components/emoji-board';
+import { GifPicker } from '../../components/gif-picker';
 import { UseStateProvider } from '../../components/UseStateProvider';
 import {
   TUploadContent,
@@ -92,7 +93,7 @@ import { getImageUrlBlob, loadImageElement } from '../../utils/dom';
 import { safeFile } from '../../utils/mimeTypes';
 import { fulfilledPromiseSettledResult } from '../../utils/common';
 import { useSetting } from '../../state/hooks/settings';
-import { settingsAtom } from '../../state/settings';
+import { GifProvider, settingsAtom } from '../../state/settings';
 import {
   getAudioMsgContent,
   getFileMsgContent,
@@ -135,6 +136,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const direct = useIsDirectRoom();
     const commands = useCommands(mx, room);
     const emojiBtnRef = useRef<HTMLButtonElement>(null);
+    const gifBtnRef = useRef<HTMLButtonElement>(null);
     const roomToParents = useAtomValue(roomToParentsAtom);
     const powerLevels = usePowerLevelsContext();
     const creators = useRoomCreators(room);
@@ -171,6 +173,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const imagePackRooms: Room[] = useImagePackRooms(roomId, roomToParents);
 
     const [toolbar, setToolbar] = useSetting(settingsAtom, 'editorToolbar');
+    const [gifProvider] = useSetting(settingsAtom, 'gifProvider');
     const [autocompleteQuery, setAutocompleteQuery] =
       useState<AutocompleteQuery<AutocompletePrefix>>();
 
@@ -446,6 +449,42 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
       });
     };
 
+    const handleGifSelect = async (gif: any) => {
+      const gifUrl = gif.url;
+      if (!gifUrl) return;
+
+      try {
+        const imageElement = await loadImageElement(gifUrl);
+        const imageBlob = await getImageUrlBlob(gifUrl);
+        const info = await getImageInfo(imageElement, imageBlob);
+
+        if (gif.mxcUrl) {
+          // Using proxy: Send with mxc:// URL (privacy-preserving)
+          mx.sendEvent(roomId, EventType.Sticker, {
+            body: gif.title || 'GIF',
+            url: gif.mxcUrl,
+            info,
+          });
+        } else {
+          // Direct connection: Upload the GIF first, then send
+          const uploadResponse = await mx.uploadContent(imageBlob, {
+            name: `${gif.title || 'gif'}.gif`,
+            type: 'image/gif',
+          });
+
+          if (uploadResponse.content_uri) {
+            mx.sendEvent(roomId, EventType.Sticker, {
+              body: gif.title || 'GIF',
+              url: uploadResponse.content_uri,
+              info,
+            });
+          }
+        }
+      } catch (error) {
+        console.error('Failed to send GIF:', error);
+      }
+    };
+
     return (
       <div ref={ref}>
         {selectedFiles.length > 0 && (
@@ -602,6 +641,48 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
               >
                 <Icon src={toolbar ? Icons.AlphabetUnderline : Icons.Alphabet} />
               </IconButton>
+              {gifProvider !== GifProvider.Disabled && (
+                <UseStateProvider initial={false}>
+                  {(gifPickerOpen: boolean, setGifPickerOpen) => (
+                    <PopOut
+                      offset={16}
+                      alignOffset={-44}
+                      position="Top"
+                      align="End"
+                      anchor={
+                        gifPickerOpen === false
+                          ? undefined
+                          : gifBtnRef.current?.getBoundingClientRect() ?? undefined
+                      }
+                      content={
+                        <GifPicker
+                          onGifSelect={handleGifSelect}
+                          requestClose={() => {
+                            setGifPickerOpen(false);
+                            if (!mobileOrTablet()) ReactEditor.focus(editor);
+                          }}
+                        />
+                      }
+                    >
+                      <IconButton
+                        ref={gifBtnRef}
+                        aria-pressed={gifPickerOpen}
+                        onClick={() => setGifPickerOpen(!gifPickerOpen)}
+                        variant="SurfaceVariant"
+                        size="300"
+                        radii="300"
+                        style={{
+                          fontWeight: 600,
+                          fontSize: '11px',
+                          letterSpacing: '0.5px',
+                        }}
+                      >
+                        GIF
+                      </IconButton>
+                    </PopOut>
+                  )}
+                </UseStateProvider>
+              )}
               <UseStateProvider initial={undefined}>
                 {(emojiBoardTab: EmojiBoardTab | undefined, setEmojiBoardTab) => (
                   <PopOut

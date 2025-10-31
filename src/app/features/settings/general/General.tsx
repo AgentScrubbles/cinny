@@ -32,7 +32,7 @@ import FocusTrap from 'focus-trap-react';
 import { Page, PageContent, PageHeader } from '../../../components/page';
 import { SequenceCard } from '../../../components/sequence-card';
 import { useSetting } from '../../../state/hooks/settings';
-import { DateFormat, MessageLayout, MessageSpacing, settingsAtom } from '../../../state/settings';
+import { DateFormat, GifProvider, MessageLayout, MessageSpacing, settingsAtom } from '../../../state/settings';
 import { SettingTile } from '../../../components/setting-tile';
 import { KeySymbol } from '../../../utils/key-symbol';
 import { isMacOS } from '../../../utils/user-agent';
@@ -741,6 +741,204 @@ function Editor() {
   );
 }
 
+function GifProviderSelector() {
+  const [menuCords, setMenuCords] = useState<RectCords>();
+  const [gifProvider, setGifProvider] = useSetting(settingsAtom, 'gifProvider');
+
+  const gifProviders = [
+    { value: GifProvider.Disabled, label: 'Disabled' },
+    { value: GifProvider.Tenor, label: 'Tenor' },
+    { value: GifProvider.Giphy, label: 'Giphy' },
+  ];
+
+  const selectedProvider = gifProviders.find((p) => p.value === gifProvider) ?? gifProviders[0];
+
+  const handleMenu: MouseEventHandler<HTMLButtonElement> = (evt) => {
+    setMenuCords(evt.currentTarget.getBoundingClientRect());
+  };
+
+  const handleSelect = (provider: GifProvider) => {
+    setGifProvider(provider);
+    setMenuCords(undefined);
+  };
+
+  return (
+    <>
+      <Button
+        size="300"
+        variant="Secondary"
+        outlined
+        fill="Soft"
+        radii="300"
+        after={<Icon size="300" src={Icons.ChevronBottom} />}
+        onClick={handleMenu}
+      >
+        <Text size="T300">{selectedProvider.label}</Text>
+      </Button>
+      <PopOut
+        anchor={menuCords}
+        offset={5}
+        position="Bottom"
+        align="End"
+        content={
+          <FocusTrap
+            focusTrapOptions={{
+              initialFocus: false,
+              onDeactivate: () => setMenuCords(undefined),
+              clickOutsideDeactivates: true,
+              isKeyForward: (evt: KeyboardEvent) =>
+                evt.key === 'ArrowDown' || evt.key === 'ArrowRight',
+              isKeyBackward: (evt: KeyboardEvent) => evt.key === 'ArrowUp' || evt.key === 'ArrowLeft',
+              escapeDeactivates: stopPropagation,
+            }}
+          >
+            <Menu>
+              <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
+                {gifProviders.map((provider) => (
+                  <MenuItem
+                    key={provider.value}
+                    size="300"
+                    variant={provider.value === gifProvider ? 'Primary' : 'Surface'}
+                    radii="300"
+                    onClick={() => handleSelect(provider.value)}
+                  >
+                    <Text size="T300">{provider.label}</Text>
+                  </MenuItem>
+                ))}
+              </Box>
+            </Menu>
+          </FocusTrap>
+        }
+      />
+    </>
+  );
+}
+
+function ProxyUrlInput() {
+  const [gifProxyUrl, setGifProxyUrl] = useSetting(settingsAtom, 'gifProxyUrl');
+  const [localUrl, setLocalUrl] = useState(gifProxyUrl || '');
+
+  useEffect(() => {
+    setLocalUrl(gifProxyUrl || '');
+  }, [gifProxyUrl]);
+
+  const handleChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
+    setLocalUrl(evt.currentTarget.value);
+  };
+
+  const handleReset = () => {
+    setLocalUrl(gifProxyUrl || '');
+  };
+
+  const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
+    evt.preventDefault();
+    const target = evt.target as HTMLFormElement | undefined;
+    const urlInput = target?.gifProxyUrlInput as HTMLInputElement | undefined;
+    const url = urlInput?.value?.trim();
+    setGifProxyUrl(url || undefined);
+  };
+
+  const hasChanges = localUrl !== (gifProxyUrl || '');
+
+  return (
+    <SettingTile>
+      <Box as="form" onSubmit={handleSubmit} gap="200">
+        <Box grow="Yes" direction="Column">
+          <Input
+            name="gifProxyUrlInput"
+            value={localUrl}
+            onChange={handleChange}
+            placeholder="https://your-proxy.example.com"
+            autoComplete="off"
+            variant="Secondary"
+            radii="300"
+            style={{ paddingRight: config.space.S200 }}
+            after={
+              hasChanges ? (
+                <IconButton
+                  size="300"
+                  radii="300"
+                  variant="SurfaceVariant"
+                  type="button"
+                  onClick={handleReset}
+                  aria-label="Reset"
+                >
+                  <Icon size="50" src={Icons.Cross} />
+                </IconButton>
+              ) : undefined
+            }
+          />
+        </Box>
+        <Button
+          size="400"
+          variant={hasChanges ? 'Success' : 'Secondary'}
+          fill={hasChanges ? 'Solid' : 'Soft'}
+          outlined
+          radii="300"
+          disabled={!hasChanges}
+          type="submit"
+        >
+          <Text size="B400">Save</Text>
+        </Button>
+      </Box>
+    </SettingTile>
+  );
+}
+
+function GifSettings() {
+  const [gifProvider] = useSetting(settingsAtom, 'gifProvider');
+  const [gifProxyUrl] = useSetting(settingsAtom, 'gifProxyUrl');
+
+  return (
+    <Box direction="Column" gap="100">
+      <Text size="L400">GIF Provider</Text>
+      <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+        <SettingTile
+          title="GIF Provider"
+          description="Choose a GIF provider to search and send GIFs. Disabled by default for privacy."
+          after={<GifProviderSelector />}
+        />
+      </SequenceCard>
+      {gifProvider !== GifProvider.Disabled && (
+        <>
+          <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+            <Box direction="Column" gap="100">
+              <Text>Privacy Proxy (Optional)</Text>
+              <Text size="T200" priority="400">
+                ⚠️ Without a proxy, requests go directly to {gifProvider}, which may reveal your IP address and search queries.
+                <br />
+                <br />
+                A Matrix media proxy server protects your privacy by:
+                <br />
+                • Acting as an intermediary between you and {gifProvider}
+                <br />
+                • Using mxc:// URIs so GIFs aren't re-uploaded
+                <br />
+                • Allowing your homeserver to cache GIFs like any other media
+                <br />
+                <br />
+                Leave empty to connect directly (less private but simpler).
+              </Text>
+            </Box>
+            <ProxyUrlInput />
+          </SequenceCard>
+          {!gifProxyUrl && (
+            <SequenceCard className={SequenceCardStyle} variant="Critical" direction="Column">
+              <Box direction="Column" gap="100">
+                <Text>⚠️ Privacy Warning</Text>
+                <Text size="T200">
+                  You are connecting directly to {gifProvider}. This may reveal your identity to the GIF provider.
+                  Consider setting up a privacy proxy for better anonymity.
+                </Text>
+              </Box>
+            </SequenceCard>
+          )}
+        </>
+      )}
+    </Box>
+  );
+}
+
 function SelectMessageLayout() {
   const [menuCords, setMenuCords] = useState<RectCords>();
   const [messageLayout, setMessageLayout] = useSetting(settingsAtom, 'messageLayout');
@@ -1005,6 +1203,7 @@ export function General({ requestClose }: GeneralProps) {
               <Appearance />
               <DateAndTime />
               <Editor />
+              <GifSettings />
               <Messages />
             </Box>
           </PageContent>

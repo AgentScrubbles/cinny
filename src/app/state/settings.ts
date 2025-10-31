@@ -8,6 +8,11 @@ export enum MessageLayout {
   Compact = 1,
   Bubble = 2,
 }
+export enum GifProvider {
+  Disabled = 'disabled',
+  Tenor = 'tenor',
+  Giphy = 'giphy',
+}
 
 export interface Settings {
   themeId?: string;
@@ -39,6 +44,10 @@ export interface Settings {
 
   hour24Clock: boolean;
   dateFormatString: string;
+
+  gifProvider: GifProvider;
+  gifProxyUrl?: string;
+  gifApiKey?: string;
 
   developerTools: boolean;
 }
@@ -73,6 +82,10 @@ const defaultSettings: Settings = {
 
   hour24Clock: false,
   dateFormatString: 'D MMM YYYY',
+
+  gifProvider: GifProvider.Disabled,
+  gifProxyUrl: undefined,
+  gifApiKey: undefined,
 
   developerTools: false,
 };
