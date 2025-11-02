@@ -93,7 +93,7 @@ import { getImageUrlBlob, loadImageElement } from '../../utils/dom';
 import { safeFile } from '../../utils/mimeTypes';
 import { fulfilledPromiseSettledResult } from '../../utils/common';
 import { useSetting } from '../../state/hooks/settings';
-import { GifProvider, settingsAtom } from '../../state/settings';
+import { getActiveGifProxy, settingsAtom } from '../../state/settings';
 import {
   getAudioMsgContent,
   getFileMsgContent,
@@ -173,7 +173,9 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const imagePackRooms: Room[] = useImagePackRooms(roomId, roomToParents);
 
     const [toolbar, setToolbar] = useSetting(settingsAtom, 'editorToolbar');
-    const [gifProvider] = useSetting(settingsAtom, 'gifProvider');
+    const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
+    const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
+    const gifProxy = getActiveGifProxy({ gifProxyId, gifCustomProxyUrl });
     const [autocompleteQuery, setAutocompleteQuery] =
       useState<AutocompleteQuery<AutocompletePrefix>>();
 
@@ -450,36 +452,25 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     };
 
     const handleGifSelect = async (gif: any) => {
-      const gifUrl = gif.url;
-      if (!gifUrl) return;
+      if (!gif.mxcUrl) {
+        console.error('GIF missing mxc:// URL');
+        return;
+      }
 
       try {
+        // Load the GIF to get dimensions and metadata
+        const gifUrl = gif.url || gif.previewUrl;
         const imageElement = await loadImageElement(gifUrl);
         const imageBlob = await getImageUrlBlob(gifUrl);
         const info = await getImageInfo(imageElement, imageBlob);
 
-        if (gif.mxcUrl) {
-          // Using proxy: Send with mxc:// URL (privacy-preserving)
-          mx.sendEvent(roomId, EventType.Sticker, {
-            body: gif.title || 'GIF',
-            url: gif.mxcUrl,
-            info,
-          });
-        } else {
-          // Direct connection: Upload the GIF first, then send
-          const uploadResponse = await mx.uploadContent(imageBlob, {
-            name: `${gif.title || 'gif'}.gif`,
-            type: 'image/gif',
-          });
-
-          if (uploadResponse.content_uri) {
-            mx.sendEvent(roomId, EventType.Sticker, {
-              body: gif.title || 'GIF',
-              url: uploadResponse.content_uri,
-              info,
-            });
-          }
-        }
+        // Send as sticker with the proxy-provided mxc:// URL
+        // The homeserver will fetch and cache it from the proxy
+        mx.sendEvent(roomId, EventType.Sticker, {
+          body: gif.title || 'GIF',
+          url: gif.mxcUrl,
+          info,
+        });
       } catch (error) {
         console.error('Failed to send GIF:', error);
       }
@@ -641,7 +632,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
               >
                 <Icon src={toolbar ? Icons.AlphabetUnderline : Icons.Alphabet} />
               </IconButton>
-              {gifProvider !== GifProvider.Disabled && (
+              {gifProxy && (
                 <UseStateProvider initial={false}>
                   {(gifPickerOpen: boolean, setGifPickerOpen) => (
                     <PopOut

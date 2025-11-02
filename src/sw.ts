@@ -44,7 +44,14 @@ self.addEventListener('fetch', (event: FetchEvent) => {
     (async (): Promise<Response> => {
       const client = await self.clients.get(event.clientId);
       let token: string | undefined;
-      if (client) token = await askForAccessToken(client);
+
+      if (client) {
+        token = await askForAccessToken(client);
+      }
+
+      if (!token) {
+        console.warn('[SW] No auth token available for media request:', url);
+      }
 
       return fetch(url, fetchConfig(token));
     })()

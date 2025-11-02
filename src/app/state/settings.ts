@@ -8,11 +8,43 @@ export enum MessageLayout {
   Compact = 1,
   Bubble = 2,
 }
-export enum GifProvider {
-  Disabled = 'disabled',
-  Tenor = 'tenor',
-  Giphy = 'giphy',
+
+// Known GIF proxy servers that can be expanded over time
+export interface KnownGifProxy {
+  id: string;
+  name: string;
+  url: string;
+  provider: 'tenor' | 'giphy';
+  mode: 'proxy' | 'giphy-direct'; // proxy = Matrix media proxy, giphy-direct = direct Giphy API
+  description?: string;
 }
+
+export const KNOWN_GIF_PROXIES: KnownGifProxy[] = [
+  {
+    id: 'tenor-mau',
+    name: 'Tenor (via tenor.mau.dev)',
+    url: 'https://tenor.mau.dev',
+    provider: 'tenor',
+    mode: 'proxy',
+    description: 'Community-hosted Tenor proxy by maunium',
+  },
+  {
+    id: 'giphy-mau-proxy',
+    name: 'Giphy Proxy (via giphy.mau.dev)',
+    url: 'https://giphy.mau.dev',
+    provider: 'giphy',
+    mode: 'proxy',
+    description: 'Community-hosted Giphy proxy by maunium',
+  },
+  {
+    id: 'giphy-mau-direct',
+    name: 'Giphy Direct (mautrix style)',
+    url: 'mxc://giphy.mau.dev',
+    provider: 'giphy',
+    mode: 'giphy-direct',
+    description: 'Direct Giphy API with mautrix-style MXC URLs (requires API key)',
+  },
+];
 
 export interface Settings {
   themeId?: string;
@@ -45,9 +77,10 @@ export interface Settings {
   hour24Clock: boolean;
   dateFormatString: string;
 
-  gifProvider: GifProvider;
-  gifProxyUrl?: string;
-  gifApiKey?: string;
+  gifProxyId?: string; // ID from KNOWN_GIF_PROXIES or 'custom' or undefined for disabled
+  gifCustomProxyUrl?: string; // Only used when gifProxyId === 'custom'
+  gifGiphyApiKey?: string; // Giphy API key for direct mode
+  gifSearchPath?: string; // Search path for custom proxy (default: /search)
 
   developerTools: boolean;
 }
@@ -83,9 +116,10 @@ const defaultSettings: Settings = {
   hour24Clock: false,
   dateFormatString: 'D MMM YYYY',
 
-  gifProvider: GifProvider.Disabled,
-  gifProxyUrl: undefined,
-  gifApiKey: undefined,
+  gifProxyId: undefined, // Disabled by default
+  gifCustomProxyUrl: undefined,
+  gifGiphyApiKey: undefined,
+  gifSearchPath: '/search',
 
   developerTools: false,
 };
@@ -111,3 +145,24 @@ export const settingsAtom = atom<Settings, [Settings], undefined>(
     setSettings(update);
   }
 );
+
+/**
+ * Get the active GIF proxy configuration from settings
+ * Returns null if GIF search is disabled
+ */
+export function getActiveGifProxy(settings: Pick<Settings, 'gifProxyId' | 'gifCustomProxyUrl'>): KnownGifProxy | null {
+  if (!settings?.gifProxyId) return null;
+
+  if (settings.gifProxyId === 'custom') {
+    if (!settings.gifCustomProxyUrl) return null;
+    return {
+      id: 'custom',
+      name: 'Custom Proxy',
+      url: settings.gifCustomProxyUrl,
+      provider: 'tenor', // Default, doesn't matter for custom
+      mode: 'proxy', // Custom proxies use proxy mode
+    };
+  }
+
+  return KNOWN_GIF_PROXIES.find((proxy) => proxy.id === settings.gifProxyId) || null;
+}

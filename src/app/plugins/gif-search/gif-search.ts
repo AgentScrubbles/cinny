@@ -1,66 +1,75 @@
-import { GifProvider } from '../../state/settings';
+import { KnownGifProxy } from '../../state/settings';
 import { GifResult, GifSearchOptions, GifSearchResponse } from './types';
-
-// Note: These are public search APIs. For production use, you should get your own API keys.
-const TENOR_API_KEY = 'AIzaSyAyimkuYQYF_FXVALexPuGQctUWRURdCYQ'; // Public demo key
-const GIPHY_API_KEY = 'dc6zaTOxFJmzC'; // Public beta key
 
 /**
  * Build an mxc:// URI for a GIF using the proxy pattern.
- * Only used when a proxy server is configured.
+ * The proxy server acts as a Matrix media server that redirects to the actual GIF provider.
+ * Format: mxc://proxy-server/gif-id
  */
 export function buildMxcUrl(proxyServer: string, gifId: string): string {
   return `mxc://${proxyServer}/${gifId}`;
 }
 
 /**
- * Search for GIFs using Tenor directly
+ * Search GIFs using Giphy API directly (mautrix style)
  */
-async function searchTenorDirect(options: GifSearchOptions): Promise<GifSearchResponse> {
+async function searchGiphyDirect(
+  proxy: KnownGifProxy,
+  options: GifSearchOptions,
+  apiKey: string
+): Promise<GifSearchResponse> {
   const params = new URLSearchParams({
     q: options.query,
-    key: TENOR_API_KEY,
+    api_key: apiKey,
     limit: String(options.limit || 20),
-    media_filter: 'gif',
   });
 
   if (options.next) {
-    params.set('pos', options.next);
+    params.set('offset', options.next);
   }
 
-  try {
-    const response = await fetch(`https://tenor.googleapis.com/v2/search?${params}`);
-    if (!response.ok) {
-      throw new Error(`Tenor search failed: ${response.statusText}`);
-    }
+  const response = await fetch(`https://api.giphy.com/v1/gifs/search?${params}`);
 
-    const data = await response.json();
+  if (!response.ok) {
+    throw new Error(`Giphy API failed (${response.status}): ${response.statusText}`);
+  }
 
-    return {
-      results: (data.results || []).map((gif: any) => ({
-        id: gif.id,
-        title: gif.content_description || 'GIF',
-        url: gif.media_formats?.gif?.url || gif.url,
-        previewUrl: gif.media_formats?.tinygif?.url || gif.media_formats?.gif?.url || gif.url,
-        width: gif.media_formats?.gif?.dims?.[0] || 200,
-        height: gif.media_formats?.gif?.dims?.[1] || 200,
-      })),
-      next: data.next,
-    };
-  } catch (error) {
-    console.error('Tenor GIF search error:', error);
+  const data = await response.json();
+
+  if (!data.data || data.data.length === 0) {
     return { results: [] };
   }
+
+  // Extract the mxc server from the proxy URL (e.g., "mxc://giphy.mau.dev" -> "giphy.mau.dev")
+  const mxcServer = proxy.url.startsWith('mxc://')
+    ? proxy.url.substring(6)
+    : new URL(proxy.url).hostname;
+
+  return {
+    results: data.data.map((gif: any) => ({
+      id: gif.id,
+      title: gif.title || 'GIF',
+      url: gif.images?.original?.url || gif.url,
+      previewUrl:
+        gif.images?.fixed_height_small?.url ||
+        gif.images?.preview_gif?.url ||
+        gif.images?.original?.url,
+      width: parseInt(gif.images?.original?.width || '200', 10),
+      height: parseInt(gif.images?.original?.height || '200', 10),
+      mxcUrl: buildMxcUrl(mxcServer, gif.id),
+    })),
+    next: data.pagination?.offset ? String(data.pagination.offset + data.data.length) : undefined,
+  };
 }
 
 /**
- * Search for GIFs using Tenor via proxy (privacy-preserving)
+ * Search GIFs using a custom proxy endpoint
  */
-async function searchTenorViaProxy(
-  proxyUrl: string,
-  options: GifSearchOptions
+async function searchCustomProxy(
+  proxy: KnownGifProxy,
+  options: GifSearchOptions,
+  searchPath: string
 ): Promise<GifSearchResponse> {
-  const proxyServer = new URL(proxyUrl).hostname;
   const params = new URLSearchParams({
     q: options.query,
     limit: String(options.limit || 20),
@@ -70,145 +79,96 @@ async function searchTenorViaProxy(
     params.set('pos', options.next);
   }
 
+  // Ensure searchPath starts with /
+  const normalizedPath = searchPath.startsWith('/') ? searchPath : `/${searchPath}`;
+  const response = await fetch(`${proxy.url}${normalizedPath}?${params}`);
+
+  if (!response.ok) {
+    throw new Error(`GIF search failed (${response.status}): ${response.statusText}`);
+  }
+
+  const data = await response.json();
+
+  return {
+    results: (data.results || []).map((gif: any) => ({
+      id: gif.id,
+      title: gif.body || gif.title || gif.content_description || 'GIF',
+      url: gif.http_url || gif.url,
+      previewUrl: gif.thumbnail_url || gif.preview_url || gif.http_url || gif.url,
+      width: gif.info?.w || gif.width || 200,
+      height: gif.info?.h || gif.height || 200,
+      mxcUrl: gif.mxc || gif.mxc_url || gif.url,
+    })),
+    next: data.next,
+  };
+}
+
+/**
+ * Search for GIFs using a Matrix proxy server or direct Giphy API
+ */
+export async function searchGifs(
+  proxy: KnownGifProxy,
+  options: GifSearchOptions,
+  additionalSettings?: {
+    apiKey?: string;
+    searchPath?: string;
+  }
+): Promise<GifSearchResponse> {
   try {
-    const response = await fetch(`${proxyUrl}/_matrix/media/unstable/search?${params}`);
+    // Handle Giphy direct mode (like mautrix)
+    if (proxy.mode === 'giphy-direct') {
+      const apiKey = additionalSettings?.apiKey;
+      if (!apiKey) {
+        throw new Error('Giphy API key is required for direct mode');
+      }
+      return await searchGiphyDirect(proxy, options, apiKey);
+    }
+
+    // Handle custom proxy mode
+    if (proxy.id === 'custom') {
+      const searchPath = additionalSettings?.searchPath || '/search';
+      return await searchCustomProxy(proxy, options, searchPath);
+    }
+
+    // Handle standard Matrix media proxy mode
+    const params = new URLSearchParams({
+      q: options.query,
+      limit: String(options.limit || 20),
+    });
+
+    if (options.next) {
+      params.set('pos', options.next);
+    }
+
+    const response = await fetch(`${proxy.url}/_matrix/media/unstable/search?${params}`);
+
     if (!response.ok) {
-      throw new Error(`Tenor proxy search failed: ${response.statusText}`);
+      throw new Error(`GIF search failed (${response.status}): ${response.statusText}`);
     }
 
     const data = await response.json();
+
+    // Extract the proxy server hostname for mxc:// URLs
+    const proxyServer = new URL(proxy.url).hostname;
 
     return {
       results: (data.results || []).map((gif: any) => ({
         id: gif.id,
         title: gif.title || gif.content_description || 'GIF',
         url: gif.url,
-        previewUrl: gif.media_formats?.tinygif?.url || gif.media_formats?.gif?.url || gif.url,
-        width: gif.media_formats?.gif?.dims?.[0] || 200,
-        height: gif.media_formats?.gif?.dims?.[1] || 200,
+        previewUrl:
+          gif.preview_url ||
+          gif.media_formats?.tinygif?.url ||
+          gif.media_formats?.gif?.url ||
+          gif.url,
+        width: gif.width || gif.media_formats?.gif?.dims?.[0] || 200,
+        height: gif.height || gif.media_formats?.gif?.dims?.[1] || 200,
         mxcUrl: buildMxcUrl(proxyServer, gif.id),
       })),
       next: data.next,
     };
   } catch (error) {
-    console.error('Tenor proxy search error:', error);
-    return { results: [] };
+    console.error('GIF search error:', error);
+    throw error; // Re-throw to allow component to handle with specific error messages
   }
-}
-
-/**
- * Search for GIFs using Giphy directly
- */
-async function searchGiphyDirect(options: GifSearchOptions): Promise<GifSearchResponse> {
-  const params = new URLSearchParams({
-    q: options.query,
-    api_key: GIPHY_API_KEY,
-    limit: String(options.limit || 20),
-  });
-
-  if (options.next) {
-    params.set('offset', options.next);
-  }
-
-  try {
-    const response = await fetch(`https://api.giphy.com/v1/gifs/search?${params}`);
-    if (!response.ok) {
-      throw new Error(`Giphy search failed: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    return {
-      results: (data.data || []).map((gif: any) => ({
-        id: gif.id,
-        title: gif.title || 'GIF',
-        url: gif.images?.original?.url || gif.url,
-        previewUrl: gif.images?.fixed_width_small?.url || gif.images?.fixed_width?.url || gif.url,
-        width: parseInt(gif.images?.original?.width || '200', 10),
-        height: parseInt(gif.images?.original?.height || '200', 10),
-      })),
-      next:
-        data.pagination?.offset
-          ? String(data.pagination.offset + data.pagination.count)
-          : undefined,
-    };
-  } catch (error) {
-    console.error('Giphy GIF search error:', error);
-    return { results: [] };
-  }
-}
-
-/**
- * Search for GIFs using Giphy via proxy (privacy-preserving)
- */
-async function searchGiphyViaProxy(
-  proxyUrl: string,
-  options: GifSearchOptions
-): Promise<GifSearchResponse> {
-  const proxyServer = new URL(proxyUrl).hostname;
-  const params = new URLSearchParams({
-    q: options.query,
-    limit: String(options.limit || 20),
-  });
-
-  if (options.next) {
-    params.set('offset', options.next);
-  }
-
-  try {
-    const response = await fetch(`${proxyUrl}/_matrix/media/unstable/search?${params}`);
-    if (!response.ok) {
-      throw new Error(`Giphy proxy search failed: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-
-    return {
-      results: (data.results || []).map((gif: any) => ({
-        id: gif.id,
-        title: gif.title || 'GIF',
-        url: gif.images?.original?.url || gif.url,
-        previewUrl: gif.images?.fixed_width_small?.url || gif.images?.fixed_width?.url || gif.url,
-        width: parseInt(gif.images?.original?.width || '200', 10),
-        height: parseInt(gif.images?.original?.height || '200', 10),
-        mxcUrl: buildMxcUrl(proxyServer, gif.id),
-      })),
-      next:
-        data.pagination?.offset
-          ? String(data.pagination.offset + data.pagination.count)
-          : undefined,
-    };
-  } catch (error) {
-    console.error('Giphy proxy search error:', error);
-    return { results: [] };
-  }
-}
-
-/**
- * Main GIF search function that routes to the appropriate provider
- */
-export async function searchGifs(
-  provider: GifProvider,
-  proxyUrl: string | undefined,
-  options: GifSearchOptions
-): Promise<GifSearchResponse> {
-  if (provider === GifProvider.Disabled) {
-    return { results: [] };
-  }
-
-  if (provider === GifProvider.Tenor) {
-    if (proxyUrl) {
-      return searchTenorViaProxy(proxyUrl, options);
-    }
-    return searchTenorDirect(options);
-  }
-
-  if (provider === GifProvider.Giphy) {
-    if (proxyUrl) {
-      return searchGiphyViaProxy(proxyUrl, options);
-    }
-    return searchGiphyDirect(options);
-  }
-
-  return { results: [] };
 }

@@ -32,7 +32,13 @@ import FocusTrap from 'focus-trap-react';
 import { Page, PageContent, PageHeader } from '../../../components/page';
 import { SequenceCard } from '../../../components/sequence-card';
 import { useSetting } from '../../../state/hooks/settings';
-import { DateFormat, GifProvider, MessageLayout, MessageSpacing, settingsAtom } from '../../../state/settings';
+import {
+  DateFormat,
+  KNOWN_GIF_PROXIES,
+  MessageLayout,
+  MessageSpacing,
+  settingsAtom,
+} from '../../../state/settings';
 import { SettingTile } from '../../../components/setting-tile';
 import { KeySymbol } from '../../../utils/key-symbol';
 import { isMacOS } from '../../../utils/user-agent';
@@ -741,24 +747,24 @@ function Editor() {
   );
 }
 
-function GifProviderSelector() {
+function GifProxySelector() {
   const [menuCords, setMenuCords] = useState<RectCords>();
-  const [gifProvider, setGifProvider] = useSetting(settingsAtom, 'gifProvider');
+  const [gifProxyId, setGifProxyId] = useSetting(settingsAtom, 'gifProxyId');
 
-  const gifProviders = [
-    { value: GifProvider.Disabled, label: 'Disabled' },
-    { value: GifProvider.Tenor, label: 'Tenor' },
-    { value: GifProvider.Giphy, label: 'Giphy' },
+  const proxyOptions = [
+    { id: undefined, label: 'Disabled' },
+    ...KNOWN_GIF_PROXIES.map((proxy) => ({ id: proxy.id, label: proxy.name })),
+    { id: 'custom', label: 'Custom URL' },
   ];
 
-  const selectedProvider = gifProviders.find((p) => p.value === gifProvider) ?? gifProviders[0];
+  const selectedProxy = proxyOptions.find((p) => p.id === gifProxyId) ?? proxyOptions[0];
 
   const handleMenu: MouseEventHandler<HTMLButtonElement> = (evt) => {
     setMenuCords(evt.currentTarget.getBoundingClientRect());
   };
 
-  const handleSelect = (provider: GifProvider) => {
-    setGifProvider(provider);
+  const handleSelect = (proxyId: string | undefined) => {
+    setGifProxyId(proxyId);
     setMenuCords(undefined);
   };
 
@@ -773,7 +779,7 @@ function GifProviderSelector() {
         after={<Icon size="300" src={Icons.ChevronBottom} />}
         onClick={handleMenu}
       >
-        <Text size="T300">{selectedProvider.label}</Text>
+        <Text size="T300">{selectedProxy.label}</Text>
       </Button>
       <PopOut
         anchor={menuCords}
@@ -794,15 +800,15 @@ function GifProviderSelector() {
           >
             <Menu>
               <Box direction="Column" gap="100" style={{ padding: config.space.S100 }}>
-                {gifProviders.map((provider) => (
+                {proxyOptions.map((proxy) => (
                   <MenuItem
-                    key={provider.value}
+                    key={proxy.id ?? 'disabled'}
                     size="300"
-                    variant={provider.value === gifProvider ? 'Primary' : 'Surface'}
+                    variant={proxy.id === gifProxyId ? 'Primary' : 'Surface'}
                     radii="300"
-                    onClick={() => handleSelect(provider.value)}
+                    onClick={() => handleSelect(proxy.id)}
                   >
-                    <Text size="T300">{provider.label}</Text>
+                    <Text size="T300">{proxy.label}</Text>
                   </MenuItem>
                 ))}
               </Box>
@@ -814,38 +820,38 @@ function GifProviderSelector() {
   );
 }
 
-function ProxyUrlInput() {
-  const [gifProxyUrl, setGifProxyUrl] = useSetting(settingsAtom, 'gifProxyUrl');
-  const [localUrl, setLocalUrl] = useState(gifProxyUrl || '');
+function CustomProxyUrlInput() {
+  const [gifCustomProxyUrl, setGifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
+  const [localUrl, setLocalUrl] = useState(gifCustomProxyUrl || '');
 
   useEffect(() => {
-    setLocalUrl(gifProxyUrl || '');
-  }, [gifProxyUrl]);
+    setLocalUrl(gifCustomProxyUrl || '');
+  }, [gifCustomProxyUrl]);
 
   const handleChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
     setLocalUrl(evt.currentTarget.value);
   };
 
   const handleReset = () => {
-    setLocalUrl(gifProxyUrl || '');
+    setLocalUrl(gifCustomProxyUrl || '');
   };
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
     evt.preventDefault();
     const target = evt.target as HTMLFormElement | undefined;
-    const urlInput = target?.gifProxyUrlInput as HTMLInputElement | undefined;
+    const urlInput = target?.gifCustomProxyUrlInput as HTMLInputElement | undefined;
     const url = urlInput?.value?.trim();
-    setGifProxyUrl(url || undefined);
+    setGifCustomProxyUrl(url || undefined);
   };
 
-  const hasChanges = localUrl !== (gifProxyUrl || '');
+  const hasChanges = localUrl !== (gifCustomProxyUrl || '');
 
   return (
     <SettingTile>
       <Box as="form" onSubmit={handleSubmit} gap="200">
         <Box grow="Yes" direction="Column">
           <Input
-            name="gifProxyUrlInput"
+            name="gifCustomProxyUrlInput"
             value={localUrl}
             onChange={handleChange}
             placeholder="https://your-proxy.example.com"
@@ -885,55 +891,254 @@ function ProxyUrlInput() {
   );
 }
 
+function SearchPathInput() {
+  const [gifSearchPath, setGifSearchPath] = useSetting(settingsAtom, 'gifSearchPath');
+  const [localPath, setLocalPath] = useState(gifSearchPath || '/search');
+
+  useEffect(() => {
+    setLocalPath(gifSearchPath || '/search');
+  }, [gifSearchPath]);
+
+  const handleChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
+    setLocalPath(evt.currentTarget.value);
+  };
+
+  const handleReset = () => {
+    setLocalPath(gifSearchPath || '/search');
+  };
+
+  const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
+    evt.preventDefault();
+    const target = evt.target as HTMLFormElement | undefined;
+    const pathInput = target?.gifSearchPathInput as HTMLInputElement | undefined;
+    const path = pathInput?.value?.trim();
+    setGifSearchPath(path || '/search');
+  };
+
+  const hasChanges = localPath !== (gifSearchPath || '/search');
+
+  return (
+    <SettingTile>
+      <Box as="form" onSubmit={handleSubmit} gap="200">
+        <Box grow="Yes" direction="Column">
+          <Input
+            name="gifSearchPathInput"
+            value={localPath}
+            onChange={handleChange}
+            placeholder="/search"
+            autoComplete="off"
+            variant="Secondary"
+            radii="300"
+            style={{ paddingRight: config.space.S200 }}
+            after={
+              hasChanges ? (
+                <IconButton
+                  size="300"
+                  radii="300"
+                  variant="SurfaceVariant"
+                  type="button"
+                  onClick={handleReset}
+                  aria-label="Reset"
+                >
+                  <Icon size="50" src={Icons.Cross} />
+                </IconButton>
+              ) : undefined
+            }
+          />
+        </Box>
+        <Button
+          size="400"
+          variant={hasChanges ? 'Success' : 'Secondary'}
+          fill={hasChanges ? 'Solid' : 'Soft'}
+          outlined
+          radii="300"
+          disabled={!hasChanges}
+          type="submit"
+        >
+          <Text size="B400">Save</Text>
+        </Button>
+      </Box>
+    </SettingTile>
+  );
+}
+
+function GiphyApiKeyInput() {
+  const [gifGiphyApiKey, setGifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
+  const [localKey, setLocalKey] = useState(gifGiphyApiKey || '');
+
+  useEffect(() => {
+    setLocalKey(gifGiphyApiKey || '');
+  }, [gifGiphyApiKey]);
+
+  const handleChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
+    setLocalKey(evt.currentTarget.value);
+  };
+
+  const handleReset = () => {
+    setLocalKey(gifGiphyApiKey || '');
+  };
+
+  const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
+    evt.preventDefault();
+    const target = evt.target as HTMLFormElement | undefined;
+    const keyInput = target?.gifGiphyApiKeyInput as HTMLInputElement | undefined;
+    const key = keyInput?.value?.trim();
+    setGifGiphyApiKey(key || undefined);
+  };
+
+  const hasChanges = localKey !== (gifGiphyApiKey || '');
+
+  return (
+    <SettingTile>
+      <Box as="form" onSubmit={handleSubmit} gap="200">
+        <Box grow="Yes" direction="Column">
+          <Input
+            name="gifGiphyApiKeyInput"
+            value={localKey}
+            onChange={handleChange}
+            placeholder="Enter your Giphy API key"
+            autoComplete="off"
+            variant="Secondary"
+            radii="300"
+            type="password"
+            style={{ paddingRight: config.space.S200 }}
+            after={
+              hasChanges ? (
+                <IconButton
+                  size="300"
+                  radii="300"
+                  variant="SurfaceVariant"
+                  type="button"
+                  onClick={handleReset}
+                  aria-label="Reset"
+                >
+                  <Icon size="50" src={Icons.Cross} />
+                </IconButton>
+              ) : undefined
+            }
+          />
+        </Box>
+        <Button
+          size="400"
+          variant={hasChanges ? 'Success' : 'Secondary'}
+          fill={hasChanges ? 'Solid' : 'Soft'}
+          outlined
+          radii="300"
+          disabled={!hasChanges}
+          type="submit"
+        >
+          <Text size="B400">Save</Text>
+        </Button>
+      </Box>
+    </SettingTile>
+  );
+}
+
 function GifSettings() {
-  const [gifProvider] = useSetting(settingsAtom, 'gifProvider');
-  const [gifProxyUrl] = useSetting(settingsAtom, 'gifProxyUrl');
+  const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
+  const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
+  const [gifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
+
+  const selectedProxy = gifProxyId
+    ? KNOWN_GIF_PROXIES.find((proxy) => proxy.id === gifProxyId)
+    : null;
 
   return (
     <Box direction="Column" gap="100">
-      <Text size="L400">GIF Provider</Text>
+      <Text size="L400">GIF Search</Text>
       <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
         <SettingTile
-          title="GIF Provider"
-          description="Choose a GIF provider to search and send GIFs. Disabled by default for privacy."
-          after={<GifProviderSelector />}
+          title="GIF Proxy Server"
+          description="Select a Matrix proxy server to search and send GIFs. Disabled by default for privacy."
+          after={<GifProxySelector />}
         />
       </SequenceCard>
-      {gifProvider !== GifProvider.Disabled && (
+
+      {gifProxyId === 'custom' && (
         <>
           <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
             <Box direction="Column" gap="100">
-              <Text>Privacy Proxy (Optional)</Text>
+              <Text>Custom Proxy URL</Text>
               <Text size="T200" priority="400">
-                ⚠️ Without a proxy, requests go directly to {gifProvider}, which may reveal your IP address and search queries.
-                <br />
-                <br />
-                A Matrix media proxy server protects your privacy by:
-                <br />
-                • Acting as an intermediary between you and {gifProvider}
-                <br />
-                • Using mxc:// URIs so GIFs aren't re-uploaded
-                <br />
-                • Allowing your homeserver to cache GIFs like any other media
-                <br />
-                <br />
-                Leave empty to connect directly (less private but simpler).
+                Enter the URL of your custom GIF proxy server.
               </Text>
             </Box>
-            <ProxyUrlInput />
-          </SequenceCard>
-          {!gifProxyUrl && (
-            <SequenceCard className={SequenceCardStyle} variant="Critical" direction="Column">
-              <Box direction="Column" gap="100">
-                <Text>⚠️ Privacy Warning</Text>
-                <Text size="T200">
-                  You are connecting directly to {gifProvider}. This may reveal your identity to the GIF provider.
-                  Consider setting up a privacy proxy for better anonymity.
+            <CustomProxyUrlInput />
+            {!gifCustomProxyUrl && (
+              <Box
+                direction="Column"
+                gap="100"
+                style={{ marginTop: config.space.S200, padding: config.space.S200 }}
+              >
+                <Text size="T200" priority="300">
+                  ⚠️ Enter a custom proxy URL to enable GIF search
                 </Text>
               </Box>
+            )}
+          </SequenceCard>
+          {gifCustomProxyUrl && (
+            <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+              <Box direction="Column" gap="100">
+                <Text>Search Endpoint Path</Text>
+                <Text size="T200" priority="400">
+                  The API path for GIF search on your custom proxy (default: /search).
+                </Text>
+              </Box>
+              <SearchPathInput />
             </SequenceCard>
           )}
         </>
+      )}
+
+      {selectedProxy?.mode === 'giphy-direct' && (
+        <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+          <Box direction="Column" gap="100">
+            <Text>Giphy API Key</Text>
+            <Text size="T200" priority="400">
+              Enter your Giphy API key. Get one at developers.giphy.com
+              <br />
+              <br />
+              This mode calls Giphy directly and constructs mxc:// URLs using the selected proxy domain.
+            </Text>
+          </Box>
+          <GiphyApiKeyInput />
+          {!gifGiphyApiKey && (
+            <Box
+              direction="Column"
+              gap="100"
+              style={{ marginTop: config.space.S200, padding: config.space.S200 }}
+            >
+              <Text size="T200" priority="300">
+                ⚠️ Giphy API key required for this mode
+              </Text>
+            </Box>
+          )}
+        </SequenceCard>
+      )}
+
+      {selectedProxy && selectedProxy.mode !== 'giphy-direct' && (
+        <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+          <Box direction="Column" gap="100">
+            <Text>Selected Proxy: {selectedProxy.name}</Text>
+            <Text size="T200" priority="400">
+              ⚠️ Your searches are sent to: {selectedProxy.url}
+              <br />
+              <br />
+              The proxy operator can see your search queries.
+              <br />
+              <br />
+              How it works:
+              <br />
+              • Proxy connects to {selectedProxy.provider.charAt(0).toUpperCase() + selectedProxy.provider.slice(1)} on your behalf
+              <br />
+              • Returns mxc:// URIs so GIFs aren't re-uploaded
+              <br />
+              • Your homeserver caches GIFs like any other Matrix media
+              <br />
+              • Same GIF = same mxc:// URI (no duplicates)
+            </Text>
+          </Box>
+        </SequenceCard>
       )}
     </Box>
   );

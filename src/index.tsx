@@ -19,24 +19,43 @@ import './app/i18n';
 document.body.classList.add(configClass, varsClass);
 
 // Register Service Worker
-if ('serviceWorker' in navigator) {
+const registerServiceWorker = async () => {
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
+
   const swUrl =
     import.meta.env.MODE === 'production'
       ? `${trimTrailingSlash(import.meta.env.BASE_URL)}/sw.js`
       : `/dev-sw.js?dev-sw`;
 
-  navigator.serviceWorker.register(swUrl);
-  navigator.serviceWorker.addEventListener('message', (event) => {
-    if (event.data?.type === 'token' && event.data?.responseKey) {
-      // Get the token for SW.
-      const token = localStorage.getItem('cinny_access_token') ?? undefined;
-      event.source!.postMessage({
-        responseKey: event.data.responseKey,
-        token,
-      });
+  try {
+    const registration = await navigator.serviceWorker.register(swUrl);
+
+    // Wait for the service worker to be ready
+    await navigator.serviceWorker.ready;
+
+    // If there's an active service worker, make sure it controls this page
+    if (registration.active && !navigator.serviceWorker.controller) {
+      // Reload to let the service worker take control
+      window.location.reload();
+      return;
     }
-  });
-}
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'token' && event.data?.responseKey) {
+        // Get the token for SW.
+        const token = localStorage.getItem('cinny_access_token') ?? undefined;
+        event.source!.postMessage({
+          responseKey: event.data.responseKey,
+          token,
+        });
+      }
+    });
+  } catch (error) {
+    console.error('Service Worker registration failed:', error);
+  }
+};
 
 const mountApp = () => {
   const rootContainer = document.getElementById('root');
@@ -50,4 +69,7 @@ const mountApp = () => {
   root.render(<App />);
 };
 
-mountApp();
+// Register service worker first, then mount app
+registerServiceWorker().then(() => {
+  mountApp();
+});

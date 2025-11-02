@@ -4,12 +4,15 @@ import { toRem } from 'folds';
 import FocusTrap from 'focus-trap-react';
 import { GifResult, searchGifs } from '../../plugins/gif-search';
 import { useSetting } from '../../state/hooks/settings';
-import { GifProvider, settingsAtom } from '../../state/settings';
+import { getActiveGifProxy, settingsAtom } from '../../state/settings';
 import { GifPickerProps } from './types';
 
 export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
-  const [gifProvider] = useSetting(settingsAtom, 'gifProvider');
-  const [gifProxyUrl] = useSetting(settingsAtom, 'gifProxyUrl');
+  const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
+  const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
+  const [gifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
+  const [gifSearchPath] = useSetting(settingsAtom, 'gifSearchPath');
+  const activeProxy = getActiveGifProxy({ gifProxyId, gifCustomProxyUrl } as any);
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<GifResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -32,14 +35,26 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
       return;
     }
 
+    if (!activeProxy) {
+      setError('No proxy configured');
+      return;
+    }
+
     const timeoutId = setTimeout(async () => {
       setLoading(true);
       setError(null);
       try {
-        const response = await searchGifs(gifProvider, gifProxyUrl, {
-          query: searchQuery,
-          limit: 25,
-        });
+        const response = await searchGifs(
+          activeProxy,
+          {
+            query: searchQuery,
+            limit: 25,
+          },
+          {
+            apiKey: gifGiphyApiKey,
+            searchPath: gifSearchPath,
+          }
+        );
         setResults(response.results);
         if (response.results.length === 0) {
           setError('No GIFs found for your search');
@@ -47,10 +62,12 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
       } catch (err: any) {
         // Provide detailed error messages
         const errorMessage = err?.message || String(err);
-        if (errorMessage.includes('403') || errorMessage.includes('Forbidden')) {
-          setError('Access forbidden. Check your API key or proxy configuration.');
+        if (errorMessage.includes('API key is required')) {
+          setError('Giphy API key required. Configure in Settings.');
+        } else if (errorMessage.includes('403') || errorMessage.includes('Forbidden')) {
+          setError('Access forbidden. Check your proxy configuration.');
         } else if (errorMessage.includes('401') || errorMessage.includes('Unauthorized')) {
-          setError('Unauthorized. Invalid API key.');
+          setError('Unauthorized. Check proxy settings.');
         } else if (errorMessage.includes('429') || errorMessage.includes('Too Many Requests')) {
           setError('Rate limit exceeded. Please try again later.');
         } else if (errorMessage.includes('Failed to fetch') || errorMessage.includes('Network')) {
@@ -65,7 +82,7 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
     }, 500);
 
     return () => clearTimeout(timeoutId);
-  }, [searchQuery, gifProvider, gifProxyUrl]);
+  }, [searchQuery, gifProxyId, gifCustomProxyUrl, gifGiphyApiKey, gifSearchPath]);
 
   const handleSearchChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
     setSearchQuery(evt.currentTarget.value);
@@ -79,7 +96,7 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
     [onGifSelect, requestClose]
   );
 
-  if (gifProvider === GifProvider.Disabled) {
+  if (!activeProxy) {
     return (
       <FocusTrap
         focusTrapOptions={{
