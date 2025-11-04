@@ -2,17 +2,14 @@ import React, { ChangeEventHandler, useCallback, useEffect, useRef, useState } f
 import { Box, Input, Scroll, Spinner, Text, color, config } from 'folds';
 import { toRem } from 'folds';
 import FocusTrap from 'focus-trap-react';
-import { GifResult, searchGifs } from '../../plugins/gif-search';
+import { getActiveGifProxy, GifResult, searchGifs } from '../../plugins/gif-search';
 import { useSetting } from '../../state/hooks/settings';
-import { getActiveGifProxy, settingsAtom } from '../../state/settings';
+import { settingsAtom } from '../../state/settings';
 import { GifPickerProps } from './types';
 
 export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
   const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
-  const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
-  const [gifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
-  const [gifSearchPath] = useSetting(settingsAtom, 'gifSearchPath');
-  const activeProxy = getActiveGifProxy({ gifProxyId, gifCustomProxyUrl } as any);
+  const activeProxy = getActiveGifProxy();
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<GifResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -44,17 +41,11 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
       setLoading(true);
       setError(null);
       try {
-        const response = await searchGifs(
-          activeProxy,
-          {
-            query: searchQuery,
-            limit: 25,
-          },
-          {
-            apiKey: gifGiphyApiKey,
-            searchPath: gifSearchPath,
-          }
-        );
+        const response = await searchGifs({
+          limit: 25,
+          ...activeProxy,
+          query: searchQuery,
+        });
         setResults(response.results);
         if (response.results.length === 0) {
           setError('No GIFs found for your search');
@@ -62,8 +53,8 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
       } catch (err: any) {
         // Provide detailed error messages
         const errorMessage = err?.message || String(err);
-        if (errorMessage.includes('API key is required')) {
-          setError('Giphy API key required. Configure in Settings.');
+        if (errorMessage.includes('API key')) {
+          setError('API key required. Configure in Settings.');
         } else if (errorMessage.includes('403') || errorMessage.includes('Forbidden')) {
           setError('Access forbidden. Check your proxy configuration.');
         } else if (errorMessage.includes('401') || errorMessage.includes('Unauthorized')) {
@@ -82,7 +73,7 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
     }, 500);
 
     return () => clearTimeout(timeoutId);
-  }, [searchQuery, gifProxyId, gifCustomProxyUrl, gifGiphyApiKey, gifSearchPath]);
+  }, [searchQuery, gifProxyId, activeProxy]);
 
   const handleSearchChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
     setSearchQuery(evt.currentTarget.value);
@@ -166,10 +157,7 @@ export function GifPicker({ onGifSelect, requestClose }: GifPickerProps) {
           overflow: 'hidden',
         }}
       >
-        <Box
-          shrink="No"
-          style={{ padding: config.space.S300, paddingBottom: config.space.S200 }}
-        >
+        <Box shrink="No" style={{ padding: config.space.S300, paddingBottom: config.space.S200 }}>
           <Input
             ref={inputRef}
             placeholder="Search GIFs..."

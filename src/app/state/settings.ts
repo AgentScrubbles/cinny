@@ -9,40 +9,37 @@ export enum MessageLayout {
   Bubble = 2,
 }
 
+export enum KnownGiphyType {
+  CUSTOM_PATH,
+  GIPHY,
+  TENOR,
+}
+
 // Known GIF proxy servers that can be expanded over time
 export interface KnownGifProxy {
   id: string;
   name: string;
   url: string;
-  provider: 'tenor' | 'giphy';
-  mode: 'proxy' | 'giphy-direct'; // proxy = Matrix media proxy, giphy-direct = direct Giphy API
+  mode: KnownGiphyType;
   description?: string;
 }
 
 export const KNOWN_GIF_PROXIES: KnownGifProxy[] = [
-  {
-    id: 'tenor-mau',
-    name: 'Tenor (via tenor.mau.dev)',
-    url: 'https://tenor.mau.dev',
-    provider: 'tenor',
-    mode: 'proxy',
-    description: 'Community-hosted Tenor proxy by maunium',
-  },
+  // So far, this proxy has been down throwing 515s constantly.
+  // Keeping this here for now in case it comes back up.s
+  // {
+  //   id: 'tenor-mau-proxy',
+  //   name: 'Tenor (via tenor.mau.dev)',
+  //   url: 'https://tenor.mau.dev',
+  //   mode: KnownGiphyType.TENOR,
+  //   description: 'Community-hosted Tenor proxy by maunium',
+  // },
   {
     id: 'giphy-mau-proxy',
     name: 'Giphy Proxy (via giphy.mau.dev)',
     url: 'https://giphy.mau.dev',
-    provider: 'giphy',
-    mode: 'proxy',
+    mode: KnownGiphyType.GIPHY,
     description: 'Community-hosted Giphy proxy by maunium',
-  },
-  {
-    id: 'giphy-mau-direct',
-    name: 'Giphy Direct (mautrix style)',
-    url: 'mxc://giphy.mau.dev',
-    provider: 'giphy',
-    mode: 'giphy-direct',
-    description: 'Direct Giphy API with mautrix-style MXC URLs (requires API key)',
   },
 ];
 
@@ -79,7 +76,8 @@ export interface Settings {
 
   gifProxyId?: string; // ID from KNOWN_GIF_PROXIES or 'custom' or undefined for disabled
   gifCustomProxyUrl?: string; // Only used when gifProxyId === 'custom'
-  gifGiphyApiKey?: string; // Giphy API key for direct mode
+  gifGiphyApiKey?: string; // Giphy API key for direct API calls
+  gifTenorApiKey?: string; // Tenor API key for direct API calls
   gifSearchPath?: string; // Search path for custom proxy (default: /search)
 
   developerTools: boolean;
@@ -145,24 +143,3 @@ export const settingsAtom = atom<Settings, [Settings], undefined>(
     setSettings(update);
   }
 );
-
-/**
- * Get the active GIF proxy configuration from settings
- * Returns null if GIF search is disabled
- */
-export function getActiveGifProxy(settings: Pick<Settings, 'gifProxyId' | 'gifCustomProxyUrl'>): KnownGifProxy | null {
-  if (!settings?.gifProxyId) return null;
-
-  if (settings.gifProxyId === 'custom') {
-    if (!settings.gifCustomProxyUrl) return null;
-    return {
-      id: 'custom',
-      name: 'Custom Proxy',
-      url: settings.gifCustomProxyUrl,
-      provider: 'tenor', // Default, doesn't matter for custom
-      mode: 'proxy', // Custom proxies use proxy mode
-    };
-  }
-
-  return KNOWN_GIF_PROXIES.find((proxy) => proxy.id === settings.gifProxyId) || null;
-}

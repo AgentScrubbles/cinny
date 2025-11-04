@@ -3,6 +3,7 @@ import React, {
   FormEventHandler,
   KeyboardEventHandler,
   MouseEventHandler,
+  useCallback,
   useEffect,
   useState,
 } from 'react';
@@ -35,8 +36,10 @@ import { useSetting } from '../../../state/hooks/settings';
 import {
   DateFormat,
   KNOWN_GIF_PROXIES,
+  KnownGiphyType,
   MessageLayout,
   MessageSpacing,
+  Settings,
   settingsAtom,
 } from '../../../state/settings';
 import { SettingTile } from '../../../components/setting-tile';
@@ -794,7 +797,8 @@ function GifProxySelector() {
               clickOutsideDeactivates: true,
               isKeyForward: (evt: KeyboardEvent) =>
                 evt.key === 'ArrowDown' || evt.key === 'ArrowRight',
-              isKeyBackward: (evt: KeyboardEvent) => evt.key === 'ArrowUp' || evt.key === 'ArrowLeft',
+              isKeyBackward: (evt: KeyboardEvent) =>
+                evt.key === 'ArrowUp' || evt.key === 'ArrowLeft',
               escapeDeactivates: stopPropagation,
             }}
           >
@@ -962,41 +966,52 @@ function SearchPathInput() {
   );
 }
 
-function GiphyApiKeyInput() {
-  const [gifGiphyApiKey, setGifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
-  const [localKey, setLocalKey] = useState(gifGiphyApiKey || '');
+function ApiKeyInput({
+  settingsKey,
+  displayName,
+}: {
+  settingsKey: keyof Settings;
+  displayName: string;
+}) {
+  const [apiKey, setApiKey] = useSetting(settingsAtom, settingsKey);
+  const [localKey, setLocalKey] = useState<string | undefined>((apiKey as string) || '');
 
   useEffect(() => {
-    setLocalKey(gifGiphyApiKey || '');
-  }, [gifGiphyApiKey]);
+    setLocalKey((apiKey as string) || '');
+  }, [apiKey]);
 
   const handleChange: ChangeEventHandler<HTMLInputElement> = (evt) => {
     setLocalKey(evt.currentTarget.value);
   };
 
   const handleReset = () => {
-    setLocalKey(gifGiphyApiKey || '');
+    setLocalKey((apiKey as string) || '');
   };
 
-  const handleSubmit: FormEventHandler<HTMLFormElement> = (evt) => {
-    evt.preventDefault();
-    const target = evt.target as HTMLFormElement | undefined;
-    const keyInput = target?.gifGiphyApiKeyInput as HTMLInputElement | undefined;
-    const key = keyInput?.value?.trim();
-    setGifGiphyApiKey(key || undefined);
-  };
+  const handleSubmit: FormEventHandler<HTMLFormElement> = useCallback(
+    (evt) => {
+      evt.preventDefault();
+      const target = evt.target as HTMLFormElement | undefined;
+      const keyInput = target?.gifApiKeyInput as HTMLInputElement | undefined;
+      const key = keyInput?.value?.trim();
+      setApiKey(key || undefined);
+    },
+    [setApiKey]
+  );
 
-  const hasChanges = localKey !== (gifGiphyApiKey || '');
+  const placeHolder = `Enter your ${displayName} API key`;
+
+  const hasChanges: boolean = localKey !== (apiKey || '');
 
   return (
     <SettingTile>
       <Box as="form" onSubmit={handleSubmit} gap="200">
         <Box grow="Yes" direction="Column">
           <Input
-            name="gifGiphyApiKeyInput"
+            name="gifApiKeyInput"
             value={localKey}
             onChange={handleChange}
-            placeholder="Enter your Giphy API key"
+            placeholder={placeHolder}
             autoComplete="off"
             variant="Secondary"
             radii="300"
@@ -1038,6 +1053,7 @@ function GifSettings() {
   const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
   const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
   const [gifGiphyApiKey] = useSetting(settingsAtom, 'gifGiphyApiKey');
+  const [gifTenorApiKey] = useSetting(settingsAtom, 'gifTenorApiKey');
 
   const selectedProxy = gifProxyId
     ? KNOWN_GIF_PROXIES.find((proxy) => proxy.id === gifProxyId)
@@ -1090,7 +1106,7 @@ function GifSettings() {
         </>
       )}
 
-      {selectedProxy?.mode === 'giphy-direct' && (
+      {selectedProxy?.mode === KnownGiphyType.GIPHY && (
         <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
           <Box direction="Column" gap="100">
             <Text>Giphy API Key</Text>
@@ -1098,10 +1114,11 @@ function GifSettings() {
               Enter your Giphy API key. Get one at developers.giphy.com
               <br />
               <br />
-              This mode calls Giphy directly and constructs mxc:// URLs using the selected proxy domain.
+              This mode calls Giphy directly and constructs mxc:// URLs using the selected proxy
+              domain.
             </Text>
           </Box>
-          <GiphyApiKeyInput />
+          <ApiKeyInput displayName="Giphy" settingsKey="gifGiphyApiKey" />
           {!gifGiphyApiKey && (
             <Box
               direction="Column"
@@ -1116,7 +1133,34 @@ function GifSettings() {
         </SequenceCard>
       )}
 
-      {selectedProxy && selectedProxy.mode !== 'giphy-direct' && (
+      {selectedProxy?.mode === KnownGiphyType.TENOR && (
+        <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
+          <Box direction="Column" gap="100">
+            <Text>Tenor API Key</Text>
+            <Text size="T200" priority="400">
+              Enter your Tenor API key. Get one at developers.google.com/tenor
+              <br />
+              <br />
+              This mode searches Tenor (Google) directly through an API key you provide.
+              <br /> The images then are brought into Matrix via the Mautrix proxy.
+            </Text>
+          </Box>
+          <ApiKeyInput displayName="Tenor" settingsKey="gifTenorApiKey" />
+          {!gifTenorApiKey && (
+            <Box
+              direction="Column"
+              gap="100"
+              style={{ marginTop: config.space.S200, padding: config.space.S200 }}
+            >
+              <Text size="T200" priority="300">
+                ⚠️ Tenor API key required for this mode
+              </Text>
+            </Box>
+          )}
+        </SequenceCard>
+      )}
+
+      {selectedProxy && selectedProxy.mode === KnownGiphyType.CUSTOM_PATH && (
         <SequenceCard className={SequenceCardStyle} variant="SurfaceVariant" direction="Column">
           <Box direction="Column" gap="100">
             <Text>Selected Proxy: {selectedProxy.name}</Text>
@@ -1128,14 +1172,11 @@ function GifSettings() {
               <br />
               <br />
               How it works:
+              <br />• Proxy connects to{' '}
+              {selectedProxy.provider.charAt(0).toUpperCase() + selectedProxy.provider.slice(1)} on
+              your behalf
               <br />
-              • Proxy connects to {selectedProxy.provider.charAt(0).toUpperCase() + selectedProxy.provider.slice(1)} on your behalf
-              <br />
-              • Returns mxc:// URIs so GIFs aren't re-uploaded
-              <br />
-              • Your homeserver caches GIFs like any other Matrix media
-              <br />
-              • Same GIF = same mxc:// URI (no duplicates)
+              Your homeserver and proxy host the media you selected.
             </Text>
           </Box>
         </SequenceCard>

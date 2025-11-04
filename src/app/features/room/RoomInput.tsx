@@ -93,7 +93,7 @@ import { getImageUrlBlob, loadImageElement } from '../../utils/dom';
 import { safeFile } from '../../utils/mimeTypes';
 import { fulfilledPromiseSettledResult } from '../../utils/common';
 import { useSetting } from '../../state/hooks/settings';
-import { getActiveGifProxy, settingsAtom } from '../../state/settings';
+import { settingsAtom } from '../../state/settings';
 import {
   getAudioMsgContent,
   getFileMsgContent,
@@ -118,6 +118,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { useRoomCreatorsTag } from '../../hooks/useRoomCreatorsTag';
 import { usePowerLevelTags } from '../../hooks/usePowerLevelTags';
 import { useComposingCheck } from '../../hooks/useComposingCheck';
+import { getActiveGifProxy } from '../../plugins/gif-search';
 
 interface RoomInputProps {
   editor: Editor;
@@ -173,9 +174,7 @@ export const RoomInput = forwardRef<HTMLDivElement, RoomInputProps>(
     const imagePackRooms: Room[] = useImagePackRooms(roomId, roomToParents);
 
     const [toolbar, setToolbar] = useSetting(settingsAtom, 'editorToolbar');
-    const [gifProxyId] = useSetting(settingsAtom, 'gifProxyId');
-    const [gifCustomProxyUrl] = useSetting(settingsAtom, 'gifCustomProxyUrl');
-    const gifProxy = getActiveGifProxy({ gifProxyId, gifCustomProxyUrl });
+    const gifProxy = getActiveGifProxy();
     const [autocompleteQuery, setAutocompleteQuery] =
       useState<AutocompleteQuery<AutocompletePrefix>>();
 
